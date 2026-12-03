@@ -38,3 +38,8 @@ export const deleteChatSession = async (chatId) => {
   const res = await API.delete(`/vault/chats/${chatId}`);
   return res.data;
 };
+
+export const searchVaultMessages = async (query) => {
+  const res = await API.get('/vault/search', { params: { q: query } });
+  return res.data;
+};

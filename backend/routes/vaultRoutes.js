@@ -9,6 +9,7 @@ import {
   togglePinChat,
   deleteChat,
   updateChatTitle,
+  searchVaultMessages,
 } from '../controllers/vaultController.js';
 import { requireAuth } from '../middlewares/authMiddleware.js';
 
@@ -20,6 +21,7 @@ router.use(requireAuth);
 router.post('/generate', generateResponse);
 router.post('/analyze', analyzeCode);
 router.get('/chats', getUserChats);
+router.get('/search', searchVaultMessages);
 router.post('/chats', createNewChat);
 router.get('/chats/:chatId/messages', getChatMessages);
 router.post('/chats/:chatId/messages', sendVaultMessage);

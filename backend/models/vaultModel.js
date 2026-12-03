@@ -22,4 +22,5 @@ CREATE TABLE IF NOT EXISTS vault_messages (
 
 CREATE INDEX IF NOT EXISTS idx_vault_chats_user_id ON vault_chats(user_id);
 CREATE INDEX IF NOT EXISTS idx_vault_messages_chat_id ON vault_messages(chat_id);
+CREATE INDEX IF NOT EXISTS idx_vault_messages_fts ON vault_messages USING GIN (to_tsvector('english', text));
 `;

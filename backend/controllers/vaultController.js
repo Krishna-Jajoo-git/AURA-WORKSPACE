@@ -1,4 +1,4 @@
-import { generateAuraResponse, analyzeSnippets, generateFirstTurnTitle } from '../services/aiService.js';
+import { generateAuraResponse, analyzeSnippets, generateFirstTurnTitle, resolveSlashCommand } from '../services/aiService.js';
 import pool from '../config/db.js';
 import { createSignedChatToken, verifySignedChatToken } from '../utils/tokenSignature.js';
 import { sendNotificationToUser } from '../utils/socket.js';
@@ -144,7 +144,7 @@ export const sendVaultMessage = async (req, res) => {
     // and answer instantly without querying Gemini. This saves 100% of tokens
     // and prevents upstream 429/timeout errors from breaking renames.
     // =========================================================================
-    const flexibleRenameRegex = /^(?:again\s+|please\s+|can\s+you\s+)?(?:rename|name)\s+(?:this\s+)?chat\s+(?:to|as|:)\s+["']?([a-zA-Z0-9 _-]{2,40})["']?[\.\?!]?$/i;
+    const flexibleRenameRegex = /^(?:again\s+|please\s+|can\s+you\s+)?(?:rename|name)(?:\s+(?:this|the|current))?(?:\s+(?:chat|thread|conversation|session|it))?\s+(?:to|as|:)\s+["']?([a-zA-Z0-9 _-]{2,40})["']?[.\?!\\]*$/i;
     const renameMatch = prompt?.trim().match(flexibleRenameRegex);
 
     if (renameMatch && renameMatch[1]) {
@@ -182,8 +182,17 @@ export const sendVaultMessage = async (req, res) => {
     );
     const conversationHistory = historyRes.rows.reverse();
 
+    // Resolve optional slash command (/explain, /refactor, /optimize, /test)
+    const { cleanPrompt, systemInstruction } = resolveSlashCommand(prompt || '');
+
     // Query Gemini
-    const aiResponse = await generateAuraResponse(prompt, mode, attachments, conversationHistory);
+    const aiResponse = await generateAuraResponse(
+      cleanPrompt,
+      mode,
+      attachments,
+      conversationHistory,
+      systemInstruction
+    );
 
     // Real-Time Telemetry: Failover Alert
     if (aiResponse.isFailOver) {
@@ -368,5 +377,49 @@ export const analyzeCode = async (req, res) => {
   } catch (err) {
     console.error('Error in analyzeCode:', err);
     return res.status(500).json({ success: false, message: err.message || 'Failed to analyze code' });
+  }
+};
+
+// 10. Full-text search across user's chat messages & titles
+export const searchVaultMessages = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const q = (req.query.q || '').trim();
+
+    if (!q) {
+      return res.status(200).json({ success: true, results: [] });
+    }
+
+    const likePattern = `%${q}%`;
+    const result = await pool.query(
+      `SELECT
+         c.id AS chat_id,
+         c.title,
+         m.id AS message_id,
+         m.role,
+         LEFT(m.text, 160) AS snippet,
+         m.created_at
+       FROM vault_messages m
+       JOIN vault_chats c ON m.chat_id = c.id
+       WHERE c.user_id = $1
+         AND (
+           to_tsvector('english', m.text) @@ plainto_tsquery('english', $2)
+           OR m.text ILIKE $3
+           OR c.title ILIKE $3
+         )
+       ORDER BY m.created_at DESC
+       LIMIT 25`,
+      [userId, q, likePattern]
+    );
+
+    const results = result.rows.map((row) => ({
+      ...row,
+      token: createSignedChatToken(row.chat_id, userId),
+    }));
+
+    return res.status(200).json({ success: true, results });
+  } catch (err) {
+    console.error('Error searching vault messages:', err);
+    return res.status(500).json({ success: false, message: 'Failed to search messages' });
   }
 };

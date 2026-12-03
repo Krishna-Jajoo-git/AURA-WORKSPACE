@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import CodeBlock from '../CodeBlock';
 import {
   fetchUserChats,
   createNewChatSession,
@@ -9,6 +10,7 @@ import {
   renameChatSession,
   togglePin,
   deleteChatSession,
+  searchVaultMessages,
 } from '../../api/vaultApi';
 import {
   Send,
@@ -25,8 +27,18 @@ import {
   PanelLeftClose,
   PanelLeft,
   Pencil,
-  CheckCircle2, // Used for engine telemetry badge
+  CheckCircle2,
+  Search,
+  X,
+  Download,
 } from 'lucide-react';
+
+const SLASH_COMMANDS = [
+  { command: '/explain', label: 'Explain', desc: 'Step-by-step structural breakdown of code or logic' },
+  { command: '/refactor', label: 'Refactor', desc: 'Clean architecture & unified diff without changing behavior' },
+  { command: '/optimize', label: 'Optimize', desc: 'Big-O complexity analysis & performance improvements' },
+  { command: '/test', label: 'Test', desc: 'Generate unit & integration tests for your code' },
+];
 
 export default function AuraVault() {
   const [chats, setChats] = useState([]);
@@ -39,13 +51,32 @@ export default function AuraVault() {
   const [loadingChats, setLoadingChats] = useState(true);
   const [error, setError] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
 
   const chatEndRef = useRef(null);
   const fileInputRef = useRef(null);
+  const inputRef = useRef(null);
 
-  useEffect(() => {
-    loadChats();
-  }, []);
+  const selectChat = async (chatTokenOrId) => {
+    setActiveChatId(chatTokenOrId);
+    setError(null);
+    try {
+      setLoading(true);
+      const data = await fetchChatMessages(chatTokenOrId);
+      if (data.success) {
+        setMessages(data.messages);
+      }
+    } catch (err) {
+      console.error('Failed to load messages:', err);
+      setError('Could not load chat messages.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const loadChats = async (selectFirst = true) => {
     try {
@@ -65,22 +96,10 @@ export default function AuraVault() {
     }
   };
 
-  const selectChat = async (chatTokenOrId) => {
-    setActiveChatId(chatTokenOrId);
-    setError(null);
-    try {
-      setLoading(true);
-      const data = await fetchChatMessages(chatTokenOrId);
-      if (data.success) {
-        setMessages(data.messages);
-      }
-    } catch (err) {
-      console.error('Failed to load messages:', err);
-      setError('Could not load chat messages.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    loadChats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleNewChat = async () => {
     try {
@@ -182,7 +201,6 @@ export default function AuraVault() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  // Direct clipboard paste handler (Ctrl + V for screenshots/images)
   const handlePaste = (e) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -246,8 +264,17 @@ export default function AuraVault() {
           setActiveChatId(nextId);
         }
 
-        // Apply conversational rename immediately in state if triggered
-        if (res.updatedTitle) {
+        // Detect rename from explicit response flags or assistant confirmation message
+        let detectedNewTitle = res.renamedTitle || res.updatedTitle || res.title;
+        if (!detectedNewTitle && res.assistantMessage?.text) {
+          const renameMatch = res.assistantMessage.text.match(/renamed to ["'“](.+?)["'”]/i);
+          if (renameMatch && renameMatch[1]) {
+            detectedNewTitle = renameMatch[1].trim();
+          }
+        }
+
+        // Instantly update the sidebar item
+        if (detectedNewTitle) {
           setChats((prev) =>
             prev.map((c) => {
               const isMatch =
@@ -255,11 +282,11 @@ export default function AuraVault() {
                 c.id === activeChatId ||
                 c.id === res.chatId ||
                 c.token === res.token;
-              return isMatch ? { ...c, title: res.updatedTitle } : c;
+              return isMatch ? { ...c, title: detectedNewTitle } : c;
             })
           );
         } else {
-          // Re-sync chats quietly after auto-titling finishes
+          // Re-sync chats in the background for first-turn auto-titling
           setTimeout(() => loadChats(false), 2500);
         }
 
@@ -271,6 +298,67 @@ export default function AuraVault() {
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        setSearching(true);
+        const data = await searchVaultMessages(trimmed);
+        if (!cancelled && data.success) {
+          setSearchResults(data.results || []);
+        }
+      } catch (err) {
+        console.error('Search failed:', err);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const handleExportMarkdown = () => {
+    if (messages.length === 0) return;
+    const activeChat = chats.find((c) => (c.token || c.id) === activeChatId || c.id === activeChatId);
+    const title = activeChat?.title || 'Aura Vault Conversation';
+    const safeFileName = title.replace(/[^a-z0-9-_]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'aura-vault-chat';
+
+    const lines = [
+      `# ${title}`,
+      ``,
+      `Exported from Aura Vault on ${new Date().toLocaleString()}`,
+      ``,
+      `---`,
+      ``,
+      ...messages.flatMap((m) => [
+        `### ${m.role === 'user' ? 'User' : 'Aura Vault'}`,
+        ``,
+        m.text || '',
+        ``,
+      ]),
+    ];
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${safeFileName}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const pinnedChats = chats.filter((c) => c.is_pinned);
@@ -295,20 +383,74 @@ export default function AuraVault() {
           </span>
         </div>
 
-        {/* New Chat Button Area */}
-        <div className="p-3.5 border-b border-slate-800/80 flex items-center justify-between gap-2">
+        {/* New Chat & Search Area */}
+        <div className="p-3.5 border-b border-slate-800/80 space-y-2.5">
           <button
             onClick={handleNewChat}
-            className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition hover:shadow-indigo-500/20"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition hover:shadow-indigo-500/20"
           >
             <Plus size={15} />
             <span>New Chat</span>
           </button>
+
+          <div className="relative">
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search messages..."
+              className="w-full bg-slate-950/80 border border-slate-800 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchResults([]);
+                }}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Chat History List */}
+        {/* Chat History List / Search Results */}
         <div className="flex-1 overflow-y-auto p-2 space-y-4">
-          {loadingChats ? (
+          {searchQuery.trim() ? (
+            <div>
+              <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-indigo-400 font-mono">
+                {searching ? 'Searching...' : `Search Results (${searchResults.length})`}
+              </div>
+              <div className="space-y-1 mt-1">
+                {!searching && searchResults.length === 0 ? (
+                  <div className="px-3 py-6 text-center text-xs text-slate-500">No matching messages found.</div>
+                ) : (
+                  searchResults.map((item) => (
+                    <button
+                      key={`${item.chat_id}-${item.message_id}`}
+                      type="button"
+                      onClick={() => {
+                        selectChat(item.token || item.chat_id);
+                        setSearchQuery('');
+                        setSearchResults([]);
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl border border-transparent hover:bg-slate-800/60 hover:border-slate-700/60 transition space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-200 truncate">{item.title}</span>
+                        <span className="text-[10px] uppercase font-mono text-slate-500 shrink-0">{item.role}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 line-clamp-2">{item.snippet}</p>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : loadingChats ? (
             <div className="p-4 text-center text-xs text-slate-500 font-mono">Loading history...</div>
           ) : (
             <>
@@ -387,7 +529,20 @@ export default function AuraVault() {
             </div>
           </div>
 
-          <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+          <div className="flex items-center gap-2.5">
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportMarkdown}
+                title="Export conversation as Markdown"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 hover:text-white hover:border-slate-700 transition"
+              >
+                <Download size={13} />
+                <span className="hidden sm:inline">Export .md</span>
+              </button>
+            )}
+
+            <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
             <button
               type="button"
               onClick={() => setMode('mini')}
@@ -406,10 +561,11 @@ export default function AuraVault() {
             >
               Reasoning (Pro)
             </button>
+            </div>
           </div>
         </header>
 
-        {/* Outer scroll area keeps the scrollbar at the far-right screen edge */}
+        {/* Chat Scroll View */}
         <main className="flex-1 overflow-y-auto custom-vault-scrollbar">
           <div className="max-w-4xl w-full mx-auto px-4 py-6 space-y-6">
             {messages.length === 0 ? (
@@ -458,17 +614,35 @@ export default function AuraVault() {
                         {isUser ? (
                           <div className="whitespace-pre-wrap">{msg.text}</div>
                         ) : (
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={{
+                              code({ className, children, ...props }) {
+                                const codeText = String(children).replace(/\n$/, '');
+                                const match = /language-(\w+)/.exec(className || '');
+                                const isBlock = Boolean(match) || codeText.includes('\n');
+                                return isBlock ? (
+                                  <CodeBlock
+                                    language={match?.[1] || 'plaintext'}
+                                    value={codeText}
+                                    {...props}
+                                  />
+                                ) : (
+                                  <code
+                                    className="px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 font-mono text-xs"
+                                    {...props}
+                                  >
+                                    {children}
+                                  </code>
+                                );
+                              },
+                            }}
+                          >
                             {msg.text}
                           </ReactMarkdown>
                         )}
                       </div>
 
-                      {/* ========================================================================= */}
-                      {/* [DEV ONLY] ENGINE TELEMETRY BADGE                                         */}
-                      {/* Displays the model tier and indicates if backup failover was used.        */}
-                      {/* To remove from production, comment out or delete the block below.         */}
-                      {/* ========================================================================= */}
                       {!isUser && msg.modelTier && (
                         <div className="flex items-center gap-1 text-[10px] text-slate-500 mt-1 px-1 font-mono">
                           <CheckCircle2 size={11} className="text-emerald-500" />
@@ -476,9 +650,6 @@ export default function AuraVault() {
                           {msg.isFailOver && <span className="text-amber-400 font-sans font-medium">(Backup)</span>}
                         </div>
                       )}
-                      {/* ========================================================================= */}
-                      {/* [END DEV ONLY]                                                            */}
-                      {/* ========================================================================= */}
                     </div>
 
                     {isUser && (
@@ -536,37 +707,107 @@ export default function AuraVault() {
         )}
 
         {/* Input Bar */}
-        <footer className="p-4 border-t border-slate-800/80 bg-slate-900/40 shrink-0">
-          <form onSubmit={handleSubmit} className="max-w-4xl mx-auto flex items-center gap-2.5">
-            <input type="file" ref={fileInputRef} onChange={handleFileUpload} multiple className="hidden" />
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => fileInputRef.current?.click()}
-              className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white transition disabled:opacity-30"
-              title="Attach files"
-            >
-              <Paperclip size={16} />
-            </button>
+        <footer className="p-4 border-t border-slate-800/80 bg-slate-900/40 shrink-0 relative">
+          {(() => {
+            const slashToken = input.startsWith('/') && !input.includes(' ') ? input.toLowerCase() : null;
+            const filteredCommands =
+              slashToken && !slashDismissed
+                ? SLASH_COMMANDS.filter((c) => c.command.startsWith(slashToken))
+                : [];
+            const activeIndex = filteredCommands.length > 0 ? selectedSlashIndex % filteredCommands.length : 0;
 
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onPaste={handlePaste}
-              disabled={loading}
-              placeholder={loading ? 'Aura Vault is responding...' : 'Ask Aura Vault, debug code, paste images, or attach files...'}
-              className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition"
-            />
+            const applySlashCommand = (cmd) => {
+              setInput(`${cmd} `);
+              setSlashDismissed(false);
+              setSelectedSlashIndex(0);
+              inputRef.current?.focus();
+            };
 
-            <button
-              type="submit"
-              disabled={loading || (!input.trim() && attachments.length === 0)}
-              className="p-2.5 rounded-xl bg-indigo-600 text-white disabled:opacity-30 hover:bg-indigo-500 transition"
-            >
-              <Send size={16} />
-            </button>
-          </form>
+            return (
+              <div className="max-w-4xl mx-auto relative">
+                {filteredCommands.length > 0 && (
+                  <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-slate-800 bg-slate-900/95 backdrop-blur-md shadow-2xl overflow-hidden z-30">
+                    <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-800/80">
+                      Slash Commands
+                    </div>
+                    {filteredCommands.map((item, idx) => (
+                      <button
+                        key={item.command}
+                        type="button"
+                        onClick={() => applySlashCommand(item.command)}
+                        className={`w-full px-3.5 py-2 flex items-center justify-between text-left text-xs transition ${
+                          idx === activeIndex
+                            ? 'bg-indigo-600/20 text-white'
+                            : 'text-slate-300 hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-mono font-semibold text-indigo-400">{item.command}</span>
+                          <span className="text-slate-400">{item.desc}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-500 font-mono">Tab / Enter</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <form onSubmit={handleSubmit} className="flex items-center gap-2.5">
+                  <input type="file" ref={fileInputRef} onChange={handleFileUpload} multiple className="hidden" />
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white transition disabled:opacity-30"
+                    title="Attach files"
+                  >
+                    <Paperclip size={16} />
+                  </button>
+
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={input}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      setSlashDismissed(false);
+                      setSelectedSlashIndex(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (filteredCommands.length === 0) return;
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setSelectedSlashIndex((prev) => (prev + 1) % filteredCommands.length);
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setSelectedSlashIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length);
+                      } else if (e.key === 'Tab' || e.key === 'Enter') {
+                        e.preventDefault();
+                        applySlashCommand(filteredCommands[activeIndex].command);
+                      } else if (e.key === 'Escape') {
+                        setSlashDismissed(true);
+                      }
+                    }}
+                    onPaste={handlePaste}
+                    disabled={loading}
+                    placeholder={
+                      loading
+                        ? 'Aura Vault is responding...'
+                        : 'Ask Aura Vault, type / for commands (/explain, /refactor, /optimize, /test)...'
+                    }
+                    className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition"
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={loading || (!input.trim() && attachments.length === 0)}
+                    className="p-2.5 rounded-xl bg-indigo-600 text-white disabled:opacity-30 hover:bg-indigo-500 transition"
+                  >
+                    <Send size={16} />
+                  </button>
+                </form>
+              </div>
+            );
+          })()}
         </footer>
       </div>
     </div>
@@ -577,9 +818,11 @@ function ChatItem({ chat, active, onSelect, onRename, onPin, onDelete }) {
   const [isEditing, setIsEditing] = useState(false);
   const [titleInput, setTitleInput] = useState(chat.title);
 
-  useEffect(() => {
+  const startEditing = (e) => {
+    e?.stopPropagation();
     setTitleInput(chat.title);
-  }, [chat.title]);
+    setIsEditing(true);
+  };
 
   const saveTitle = () => {
     setIsEditing(false);
@@ -619,7 +862,7 @@ function ChatItem({ chat, active, onSelect, onRename, onPin, onDelete }) {
             className="bg-slate-950 border border-indigo-500 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none w-full"
           />
         ) : (
-          <span onDoubleClick={() => setIsEditing(true)} className="truncate" title="Double click or click pencil to rename">
+          <span onDoubleClick={startEditing} className="truncate" title="Double click or click pencil to rename">
             {chat.title}
           </span>
         )}
@@ -627,10 +870,7 @@ function ChatItem({ chat, active, onSelect, onRename, onPin, onDelete }) {
 
       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
         <button
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsEditing(true);
-          }}
+          onClick={startEditing}
           title="Rename conversation"
           className="p-1 text-slate-400 hover:text-indigo-400 rounded transition"
         >

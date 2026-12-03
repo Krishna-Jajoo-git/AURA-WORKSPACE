@@ -7,13 +7,17 @@ export const SocketProvider = ({ children, user }) => {
   const [socket, setSocket] = useState(null);
   const [alerts, setAlerts] = useState([]);
 
+  const triggerAlert = (alertObj) => {
+    setAlerts((prev) => [alertObj, ...prev]);
+    // Auto-dismiss alert after 6 seconds
+    setTimeout(() => {
+      setAlerts((prev) => prev.filter((a) => a.id !== alertObj.id));
+    }, 6000);
+  };
+
   useEffect(() => {
     // Only connect when user is logged in
     if (!user) {
-      if (socket) {
-        socket.disconnect();
-        setSocket(null);
-      }
       return;
     }
 
@@ -28,6 +32,7 @@ export const SocketProvider = ({ children, user }) => {
 
     newSocket.on('connect', () => {
       console.log('⚡ Connected to Aura WebSocket engine:', newSocket.id);
+      setSocket(newSocket);
     });
 
     // Listen for model failover telemetry
@@ -54,20 +59,11 @@ export const SocketProvider = ({ children, user }) => {
       console.warn('Socket connection warning:', err.message);
     });
 
-    setSocket(newSocket);
-
     return () => {
       newSocket.disconnect();
+      setSocket(null);
     };
   }, [user]);
-
-  const triggerAlert = (alertObj) => {
-    setAlerts((prev) => [alertObj, ...prev]);
-    // Auto-dismiss alert after 6 seconds
-    setTimeout(() => {
-      setAlerts((prev) => prev.filter((a) => a.id !== alertObj.id));
-    }, 6000);
-  };
 
   const dismissAlert = (id) => {
     setAlerts((prev) => prev.filter((a) => a.id !== id));
