@@ -2,7 +2,7 @@ import pool from '../config/db.js';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
-import { resend } from '../config/resend.js';
+import { sendEmail } from '../utils/sendEmail.js';
 import { googleUserSchema, registerSchema, loginSchema, resetPasswordSchema } from '../schemas/userSchema.js';
 import { storeOTP, getOTP, deleteOTP } from '../utils/otpStore.js'; 
 import crypto from 'crypto';
@@ -47,7 +47,7 @@ export const handleGoogleLogin = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Invalid user data",
-        error: userData.error.errors.map((err) => err.message).join(","),
+        error: userData.error.issues.map((err) => err.message).join(","),
       });
     }
 
@@ -110,7 +110,7 @@ export const handleRegister = async (req, res) => {
     if (!validation.success) {
       return res.status(400).json({
         success: false,
-        error: validation.error.errors.map((err) => err.message).join(", "),
+        error: validation.error.issues.map((err) => err.message).join(", "),
       });
     }
 
@@ -126,9 +126,8 @@ export const handleRegister = async (req, res) => {
 
     storeOTP(email, { name, password: hashedPassword, otp }, 10 * 60 * 1000);
 
-    const { error } = await resend.emails.send({
-      from: 'Aura Workspace <onboarding@resend.dev>',
-      to: [email],
+    const { success: emailSent, error: emailError } = await sendEmail({
+      to: email,
       subject: 'Verify Your Aura Workspace Account',
       html: `
         <div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 8px; max-width: 480px; margin: 0 auto;">
@@ -140,9 +139,9 @@ export const handleRegister = async (req, res) => {
       `,
     });
 
-    if (error) {
-      console.error("Resend Error:", error);
-      return res.status(500).json({ success: false, error: "Failed to send verification email." });
+    if (!emailSent) {
+      deleteOTP(email);
+      return res.status(500).json({ success: false, error: emailError || "Failed to send verification email." });
     }
 
     return res.status(200).json({
@@ -234,7 +233,7 @@ export const handleCustomLogin = async (req, res) => {
     if (!validation.success) {
       return res.status(400).json({
         success: false,
-        error: validation.error.errors.map((err) => err.message).join(", "),
+        error: validation.error.issues.map((err) => err.message).join(", "),
       });
     }
 
@@ -335,23 +334,10 @@ export const handleResendOTP = async (req, res) => {
       });
     }
 
-    deleteOTP(email);
-
     const newOtp = crypto.randomInt(100000, 999999).toString();
 
-    storeOTP(
-      email,
-      {
-        name: cacheData.name,
-        password: cacheData.password,
-        otp: newOtp,
-      },
-      10 * 60 * 1000
-    );
-
-    const { error } = await resend.emails.send({
-      from: 'Aura Workspace <onboarding@resend.dev>',
-      to: [email],
+    const { success: emailSent, error: emailError } = await sendEmail({
+      to: email,
       subject: 'Your New Aura Workspace Verification Code',
       html: `
         <div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 8px; max-width: 480px; margin: 0 auto;">
@@ -363,13 +349,24 @@ export const handleResendOTP = async (req, res) => {
       `,
     });
 
-    if (error) {
-      console.error("Resend Error:", error);
+    if (!emailSent) {
       return res.status(500).json({
         success: false,
-        error: "Failed to send new verification code",
+        error: emailError || "Failed to send new verification code",
       });
     }
+
+    deleteOTP(email);
+
+    storeOTP(
+      email,
+      {
+        name: cacheData.name,
+        password: cacheData.password,
+        otp: newOtp,
+      },
+      10 * 60 * 1000
+    );
 
     return res.status(200).json({
       success: true,
@@ -445,9 +442,8 @@ export const handleForgotPassword = async (req, res) => {
     const otp = crypto.randomInt(100000, 999999).toString();
     storeOTP(email, { name: user.name, otp }, 10 * 60 * 1000);
 
-    const { error } = await resend.emails.send({
-      from: 'Aura Workspace <onboarding@resend.dev>',
-      to: [email],
+    const { success: emailSent, error: emailError } = await sendEmail({
+      to: email,
       subject: 'Reset Your Aura Workspace Password',
       html: `
         <div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 8px; max-width: 480px; margin: 0 auto;">
@@ -459,11 +455,11 @@ export const handleForgotPassword = async (req, res) => {
       `,
     });
 
-    if (error) {
-      console.error("Resend error:", error);
+    if (!emailSent) {
+      deleteOTP(email);
       return res.status(500).json({
         success: false,
-        error: "Failed to send reset code",
+        error: emailError || "Failed to send reset code",
       });
     }
 
@@ -487,7 +483,7 @@ export const handleResetPassword = async (req, res) => {
     if (!validation.success) {
       return res.status(400).json({
         success: false,
-        error: validation.error.errors.map((err) => err.message).join(", "),
+        error: validation.error.issues.map((err) => err.message).join(", "),
       });
     }
 

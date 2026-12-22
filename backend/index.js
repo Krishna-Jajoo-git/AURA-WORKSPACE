@@ -1,5 +1,5 @@
+import "dotenv/config";
 import express from "express";
-import dotenv from "dotenv";
 import morgan from "morgan"; // used for logging HTTP requests
 import { connectPostgres } from "./config/db.js";
 import cookieParser from "cookie-parser";
@@ -8,8 +8,6 @@ import cors from "cors";
 import vaultRoutes from "./routes/vaultRoutes.js";
 import http from "http";
 import { initSocket } from "./utils/socket.js";
-
-dotenv.config();
 
 connectPostgres();
 
