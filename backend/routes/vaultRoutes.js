@@ -1,16 +1,14 @@
 import express from 'express';
-import {
-  generateResponse,
-  analyzeCode,
-  getUserChats,
-  createNewChat,
-  getChatMessages,
-  sendVaultMessage,
-  togglePinChat,
-  deleteChat,
-  updateChatTitle,
-  searchVaultMessages,
-} from '../controllers/vaultController.js';
+import { generateResponse } from '../controllers/vault/generateResponse.js';
+import { analyzeCode } from '../controllers/vault/analyzeCode.js';
+import { getUserChats } from '../controllers/vault/getUserChats.js';
+import { createNewChat } from '../controllers/vault/createNewChat.js';
+import { getChatMessages } from '../controllers/vault/getChatMessages.js';
+import { sendVaultMessage } from '../controllers/vault/sendVaultMessage.js';
+import { updateChatTitle } from '../controllers/vault/updateChatTitle.js';
+import { togglePinChat } from '../controllers/vault/togglePinChat.js';
+import { deleteChat } from '../controllers/vault/deleteChat.js';
+import { searchVaultMessages } from '../controllers/vault/searchVaultMessages.js';
 import { requireAuth } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
