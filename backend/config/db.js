@@ -2,6 +2,7 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { createUserTableQuery } from '../models/userModel.js';
 import { createVaultTableQuery } from '../models/vaultModel.js';
+import { createProjectTableQuery } from '../models/projectModel.js';
 
 dotenv.config();
 
@@ -21,6 +22,9 @@ export const connectPostgres = async () => {
 
         await client.query(createVaultTableQuery);
         console.log('Vault tables created or already exist');
+
+        await client.query(createProjectTableQuery);
+        console.log('Projects table created or already exists');
         
         client.release();
     }catch(error){

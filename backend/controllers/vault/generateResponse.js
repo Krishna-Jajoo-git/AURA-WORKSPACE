@@ -1,4 +1,4 @@
-import { generateAuraResponse } from '../../services/aiService.js';
+import { generateAuraResponse } from '../../services/ai/generateAuraResponse.js';
 
 /**
  * Generate a direct stateless AI response without persisting to `vault_chats`.

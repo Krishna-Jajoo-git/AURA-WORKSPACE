@@ -1,4 +1,4 @@
-import { analyzeSnippets } from '../../services/aiService.js';
+import { analyzeSnippets } from '../../services/ai/analyzeSnippets.js';
 
 /**
  * Analyze a code block and optional stack trace, returning a summary and tags.

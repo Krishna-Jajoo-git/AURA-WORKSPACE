@@ -1,5 +1,7 @@
 import pool from '../../config/db.js';
-import { generateAuraResponse, generateFirstTurnTitle, resolveSlashCommand } from '../../services/aiService.js';
+import { generateAuraResponse } from '../../services/ai/generateAuraResponse.js';
+import { generateFirstTurnTitle } from '../../services/ai/generateFirstTurnTitle.js';
+import { resolveSlashCommand } from '../../services/ai/slashCommands.js';
 import { createSignedChatToken, verifySignedChatToken } from '../../utils/tokenSignature.js';
 import { sendNotificationToUser } from '../../utils/socket.js';
 

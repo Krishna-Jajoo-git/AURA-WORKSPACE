@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import userRoutes from "./routes/userRoutes.js";
 import cors from "cors";
 import vaultRoutes from "./routes/vaultRoutes.js";
+import projectRoutes from "./routes/projectRoutes.js";
 import http from "http";
 import { initSocket } from "./utils/socket.js";
 
@@ -32,6 +33,7 @@ app.use(morgan("dev"));  // HTTP request logger middleware
 
 app.use("/api/users", userRoutes);
 app.use("/api/vault", vaultRoutes);
+app.use("/api/projects", projectRoutes);
 
 app.get("/", (req, res) => {
   res.status(200).send("Aura Workspace Backend Core is running smoothly!");
