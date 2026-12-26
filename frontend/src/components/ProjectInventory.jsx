@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { fetchProjects, createProject, deleteProject } from '../api/projectApi';
-import { Plus, Trash2, ExternalLink, RefreshCw, AlertCircle, FolderGit2, X } from 'lucide-react';
+import { fetchProjects, createProject, deleteProject, connectProject } from '../api/projectApi';
+import { Plus, Trash2, ExternalLink, RefreshCw, AlertCircle, FolderGit2, X, Link2 } from 'lucide-react';
 
 /**
  * Project Inventory panel for registering, listing, and removing deployed apps
@@ -19,6 +19,11 @@ export default function ProjectInventory() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [connectingId, setConnectingId] = useState(null);
+  const [connectCode, setConnectCode] = useState('');
+  const [connectMcpUrl, setConnectMcpUrl] = useState('');
+  const [connectSubmitting, setConnectSubmitting] = useState(false);
+  const [connectError, setConnectError] = useState(null);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -96,6 +101,30 @@ export default function ProjectInventory() {
       setError(err.response?.data?.error || 'Failed to delete project.');
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleConnect = async (e, projectId) => {
+    e.preventDefault();
+    if (connectSubmitting) return;
+    setConnectError(null);
+    setConnectSubmitting(true);
+
+    try {
+      const data = await connectProject(projectId, {
+        code: connectCode,
+        mcpUrl: connectMcpUrl,
+      });
+      if (data.success && data.project) {
+        setProjects((prev) => prev.map((p) => (p.id === projectId ? data.project : p)));
+        setConnectingId(null);
+        setConnectCode('');
+        setConnectMcpUrl('');
+      }
+    } catch (err) {
+      setConnectError(err.response?.data?.error || 'Failed to connect project.');
+    } finally {
+      setConnectSubmitting(false);
     }
   };
 
@@ -318,11 +347,91 @@ export default function ProjectInventory() {
                     </div>
                   )}
                 </div>
+
+                {Array.isArray(project.capabilities) && project.capabilities.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-2">
+                    {project.capabilities.map((cap) => (
+                      <span
+                        key={cap.name}
+                        title={cap.description || cap.name}
+                        className={`font-measured text-[11px] px-2 py-0.5 rounded border border-[var(--color-rule)] ${
+                          cap.classification === 'admin'
+                            ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]'
+                            : 'bg-[var(--color-cool-soft)] text-[var(--color-cool)]'
+                        }`}
+                      >
+                        {cap.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {connectingId === project.id && (
+                  <form
+                    onSubmit={(e) => handleConnect(e, project.id)}
+                    className="mt-3 p-3 rounded-[var(--radius-pill)] border border-[var(--color-rule)] bg-[var(--color-paper-3)] space-y-2"
+                  >
+                    {connectError && (
+                      <p className="text-[11px] text-[var(--color-bad)]">{connectError}</p>
+                    )}
+                    <input
+                      type="text"
+                      required
+                      value={connectCode}
+                      onChange={(e) => setConnectCode(e.target.value)}
+                      placeholder="Paste one-time approval code"
+                      className="w-full px-2.5 py-1.5 rounded bg-[var(--color-paper-2)] border border-[var(--color-rule-2)] text-xs font-measured text-[var(--color-ink)] placeholder-[var(--color-muted)] focus:outline-none focus:border-[var(--color-accent)]"
+                    />
+                    {!project.mcp_url && (
+                      <input
+                        type="url"
+                        value={connectMcpUrl}
+                        onChange={(e) => setConnectMcpUrl(e.target.value)}
+                        placeholder="MCP URL (optional, defaults to /aura-mcp)"
+                        className="w-full px-2.5 py-1.5 rounded bg-[var(--color-paper-2)] border border-[var(--color-rule-2)] text-xs text-[var(--color-ink)] placeholder-[var(--color-muted)] focus:outline-none focus:border-[var(--color-accent)]"
+                      />
+                    )}
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConnectingId(null);
+                          setConnectError(null);
+                        }}
+                        className="px-2.5 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-ink)] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={connectSubmitting}
+                        className="px-3 py-1 rounded bg-[var(--color-accent)] text-[var(--color-accent-ink)] text-[11px] font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        {connectSubmitting ? 'Connecting...' : 'Verify & Connect'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-[var(--color-muted)] pt-2 border-t border-[var(--color-rule)]">
                 <span>{project.hasToken ? 'Scoped token stored' : 'URL only'}</span>
-                <span className="font-measured">{project.transport || 'streamable-http'}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConnectError(null);
+                      setConnectCode('');
+                      setConnectMcpUrl(project.mcp_url || '');
+                      setConnectingId(connectingId === project.id ? null : project.id);
+                    }}
+                    className="inline-flex items-center gap-1 text-[var(--color-accent)] hover:underline cursor-pointer"
+                  >
+                    <Link2 size={11} />
+                    <span>{project.status === 'connected' ? 'Reconnect' : 'Connect MCP'}</span>
+                  </button>
+                  <span className="font-measured">{project.transport || 'streamable-http'}</span>
+                </div>
               </div>
             </div>
           ))}

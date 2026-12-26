@@ -27,3 +27,15 @@ export const deleteProject = async (projectId) => {
   const res = await API.delete(`/projects/${projectId}`);
   return res.data;
 };
+
+/**
+ * Exchange a one-time approval code with the project's MCP connector.
+ */
+export const connectProject = async (projectId, { code, mcpUrl }) => {
+  const payload = { code };
+  if (mcpUrl) {
+    payload.mcpUrl = mcpUrl;
+  }
+  const res = await API.post(`/projects/${projectId}/connect`, payload);
+  return res.data;
+};

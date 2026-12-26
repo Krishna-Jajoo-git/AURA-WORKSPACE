@@ -1,0 +1,12 @@
+{
+  "name": "aura-connector",
+  "version": "0.1.0",
+  "description": "Lightweight MCP and admin connector for Aura Workspace",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": ["aura-workspace", "mcp", "express", "connector"],
+  "license": "ISC"
+}
