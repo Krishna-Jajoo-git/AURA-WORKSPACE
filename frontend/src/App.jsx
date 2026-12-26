@@ -4,6 +4,7 @@ import API from './api/axios';
 import LandingDashboard from './pages/LandingDashboard';
 import UserProfile from './components/UserProfile';
 import AuraVault from './components/vault/AuraVault';
+import ProjectInventory from './components/ProjectInventory';
 import { Sparkles, Database, Terminal, Shield, ArrowUpRight } from 'lucide-react';
 import { SocketProvider } from './context/SocketContext';
 
@@ -116,6 +117,8 @@ function Dashboard({ user, onLogout }) {
             );
           })}
         </div>
+
+        <ProjectInventory />
       </main>
     </div>
   );
